@@ -706,6 +706,19 @@ function(err, resp, data, perf) {
 
 The promise will only be resolved when the file is *completely* downloaded and written to the stream.  If the response is encoded (compressed), this is handled transparently for you using an intermediate stream.  Your file will contain the final decompressed data, and no memory will be used.
 
+To replace a destination file atomically, include a truthy `atomic` option alongside the download path:
+
+```js
+await request.get( 'https://example.com/myimage.jpg', {
+	"download": "/var/tmp/myimage.jpg",
+	"atomic": true
+});
+```
+
+The response is written to a unique temporary file in the destination directory.  Once the download succeeds and the temporary file is closed, it is renamed over the destination, replacing any existing file.  The promise resolves (or the callback fires) after the rename completes.  If the request or rename fails, the temporary file is removed and the destination is preserved.  As with other requests, enable [automatic errors](#automatic-errors) if non-success HTTP response codes should count as failures.
+
+The `atomic` option is preserved through automatic retries and redirects, with a fresh temporary file for each download attempt.  It only applies when `download` is a filesystem path, and is ignored for caller-provided streams.
+
 Alternatively, if you already have an open writable stream object, you can pass that to the `download` property.  Example:
 
 ```js

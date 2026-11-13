@@ -1028,6 +1028,16 @@ module.exports = {
 			);
 		},
 		
+		// Exercise atomic downloads against a local server in an isolated process.
+		function testAtomicDownloads(test) {
+			var fixture = Path.join( __dirname, 'fixtures/atomic-download.js' );
+			
+			ChildProcess.execFile( process.execPath, [fixture], { timeout: 10000 }, function(err, stdout, stderr) {
+				test.ok( !err, "Atomic download checks passed: " + (stderr || err || '') );
+				test.done();
+			} );
+		},
+		
 		// download path should not be opened before request validation
 		function testStreamDownloadInvalidHeaderDoesNotCreateFile(test) {
 			var temp_file = 'downloaded-invalid-header.txt';

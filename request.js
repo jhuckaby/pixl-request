@@ -3,6 +3,7 @@
 // Released under the MIT License
 
 const fs = require('fs');
+const Path = require('path');
 const http = require('http');
 const https = require('https');
 const querystring = require('querystring');
@@ -646,6 +647,10 @@ class Request {
 		var download = null;
 		var download_target = null;
 		var download_path = null;
+		var atomic = options.atomic;
+		var download_temp_path = null;
+		var download_temp_owned = false;
+		delete options.atomic;
 		var download_owned = false;
 		var download_finished = false;
 		var download_finish_handler = null;
@@ -675,6 +680,16 @@ class Request {
 		// abort controller
 		var signal = options.signal || null;
 		delete options.signal;
+		
+		var cleanupDownloadTemp = function(callback) {
+			// Only remove temporary files which this attempt successfully opened.
+			// Exclusive creation protects existing files, even if a name collides.
+			if (!download_temp_owned) return callback();
+			fs.unlink( download_temp_path, function(err) {
+				download_temp_owned = false;
+				callback(err && (err.code != 'ENOENT') ? err : null);
+			} );
+		};
 		
 		var cleanupDownload = function(callback) {
 			// Close any unfinished download stream before we report errors or retry.
@@ -711,7 +726,7 @@ class Request {
 			var done = function() {
 				if (cleanup_error_handler) stream.removeListener('error', cleanup_error_handler);
 				download = null;
-				callback();
+				cleanupDownloadTemp(callback);
 			};
 
 			if (!download_owned) return done();
@@ -732,6 +747,7 @@ class Request {
 			options.idleTimeout = idleTimeout;
 			options.follow = nextFollow;
 			options.download = download_target;
+			options.atomic = atomic;
 			options.preflight = pre_download;
 			options.retries = nextRetries;
 			options.retryDelay = nextRetryDelay;
@@ -772,7 +788,16 @@ class Request {
 			download_finished = false;
 			download_owned = true;
 
-			try { download = fs.createWriteStream(download_path); }
+			try {
+				if (atomic) {
+					// Keep the temporary file beside the destination so rename stays
+					// on the same filesystem and can atomically replace an existing file.
+					download_temp_path = Path.join( Path.dirname(download_path), '.pixl-request-' + Tools.generateShortID() + '.tmp' );
+					download = fs.createWriteStream(download_temp_path, { flags: 'wx' });
+					download.once('open', function() { download_temp_owned = true; });
+				}
+				else download = fs.createWriteStream(download_path);
+			}
 			catch (err) {
 				clearTimers();
 				if (callback && !callback_fired) failRequest( err );
@@ -1004,6 +1029,26 @@ class Request {
 					perf.end('receive', perf.perf.total.start);
 					if (callback && !callback_fired) {
 						callback_fired = true;
+						if (download_temp_path) {
+							// Wait for the file descriptor to close before renaming, and
+							// report completion only after the destination is replaced.
+							var stream = download;
+							var finish = function(final_err) {
+								cleanupDownloadTemp( function(cleanup_err) {
+									callback( final_err || cleanup_err, res, stream, self.finishPerf(perf, old_perf) );
+								} );
+							};
+							stream.once('error', function(close_err) { err = err || close_err; });
+							stream.once('close', function() {
+								// HTTP errors selected by autoError must preserve the old file.
+								if (err) return finish(err);
+								fs.rename( download_temp_path, download_path, function(rename_err) {
+									if (!rename_err) download_temp_owned = false;
+									finish(rename_err);
+								} );
+							} );
+							return;
+						}
 						callback( err, res, download, self.finishPerf(perf, old_perf) );
 					}
 				};
