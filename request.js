@@ -618,6 +618,7 @@ class Request {
 			follow = options.follow;
 			delete options.follow;
 		}
+		if (is_form) follow = false; // multipart streams cannot be replayed
 		
 		// optionally retry errors
 		var retries = this.defaultRetries;
@@ -625,6 +626,7 @@ class Request {
 			retries = options.retries;
 			delete options.retries;
 		}
+		if (is_form) retries = false; // multipart streams cannot be replayed
 		var retryDelay = this.defaultRetryDelay;
 		if ('retryDelay' in options) {
 			retryDelay = options.retryDelay;
