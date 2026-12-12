@@ -34,7 +34,10 @@ This module is a very simple wrapper around Node's built-in [http](https://nodej
 - [Performance Metrics](#performance-metrics)
 - [DNS Caching](#dns-caching)
 	* [Flushing the Cache](#flushing-the-cache)
+- [TLS Client Certificates](#tls-client-certificates)
 - [SSL Certificate Validation](#ssl-certificate-validation)
+	* [Custom Certificate Authorities](#custom-certificate-authorities)
+	* [Disabling Certificate Validation](#disabling-certificate-validation)
 - [Proxy Servers](#proxy-servers)
 - [Access Control Lists](#access-control-lists)
 - [License](#license)
@@ -1793,9 +1796,38 @@ To flush the DNS cache (i.e. eject all the IPs from it), call the `flushDNSCache
 request.flushDNSCache();
 ```
 
-# SSL Certificate Validation
+# TLS Client Certificates
 
-If you are trying to connect to a host via HTTPS and getting certificate errors, you may have to bypass Node's SSL certification validation.  To do this, set the `rejectUnauthorized` options property to `false`.  Example:
+In mutual TLS (mTLS), the client and server each prove their identity with a certificate. Pass the PEM client certificate and its matching private key as `cert` and `key` in the request options. Node presents the certificate when the server asks for it and uses the private key locally to prove the client's identity. Each call can use a different certificate and key, even when calling the same URL. [Node.js TLS options](https://nodejs.org/api/tls.html#tlscreatesecurecontextoptions)
+
+This example supplies a client identity and a private CA for server validation.
+
+```js
+const { readFile } = require('node:fs/promises');
+
+const { data } = await request.get('https://api.example.com/', {
+	cert: await readFile('client-a.crt'),
+	key: await readFile('client-a.key'),
+	ca: await readFile('server-ca.crt'), // Include if the server uses a private CA
+	follow: false
+});
+```
+
+For a PKCS#12 bundle (`.p12` or `.pfx`), pass the file contents as `pfx` in place of `cert` and `key`. Use `passphrase` if the bundle or PEM private key is encrypted. [Node.js TLS options](https://nodejs.org/api/tls.html#tlscreatesecurecontextoptions)
+
+Automatic redirects carry TLS options to the destination, which can be a different HTTPS origin. Keep `follow: false` on requests that should only present the client certificate to the original server. This also overrides an instance-level redirect setting. [Automatic Redirects](#automatic-redirects)
+
+# TLS Certificate Validation
+
+## Custom Certificate Authorities
+
+If an HTTPS server uses a certificate issued by a private certificate authority (CA), pass the CA's PEM certificate as `ca` in the options for that request. You can also pass an array of CA certificates. These certificates replace Node's default trust list for that connection. You can use `ca` on its own. For a self-signed server certificate, pass the server's certificate as `ca`. [Node.js TLS options](https://nodejs.org/api/tls.html#tlscreatesecurecontextoptions)
+
+To add trusted CAs for the whole process, set `NODE_EXTRA_CA_CERTS` to a PEM file before starting Node. An explicit `ca` option takes precedence over the entire default trust list, including certificates loaded from `NODE_EXTRA_CA_CERTS`. [Node.js environment variable reference](https://nodejs.org/api/cli.html#node_extra_ca_certsfile)
+
+## Disabling Certificate Validation
+
+To skip Node's server certificate validation for a request, set the `rejectUnauthorized` option to `false`.
 
 ```js
 try {
